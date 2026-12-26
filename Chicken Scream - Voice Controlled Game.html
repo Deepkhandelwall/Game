@@ -1,0 +1,1504 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Chicken Scream - Voice Controlled Platformer</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&display=swap" rel="stylesheet">
+  <style>
+    * {
+      box-sizing: border-box;
+      user-select: none;
+      -webkit-user-select: none;
+      touch-action: manipulation;
+    }
+    body, html {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      font-family: 'Fredoka', sans-serif;
+      background: #87CEEB;
+    }
+    canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+    }
+    /* Custom range slider styling */
+    input[type=range] {
+      -webkit-appearance: none;
+      background: transparent;
+    }
+    input[type=range]::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      height: 18px;
+      width: 18px;
+      border-radius: 50%;
+      background: #f59e0b;
+      border: 2px solid #fff;
+      cursor: pointer;
+      margin-top: -6px;
+      box-shadow: 0 2px 4px rgba(0,0,0,0.3);
+    }
+    input[type=range]::-webkit-slider-runnable-track {
+      width: 100%;
+      height: 6px;
+      cursor: pointer;
+      background: rgba(255,255,255,0.4);
+      border-radius: 999px;
+    }
+    .btn-pop {
+      transition: transform 0.12s cubic-bezier(0.34, 1.56, 0.64, 1), box-shadow 0.12s ease;
+    }
+    .btn-pop:active {
+      transform: scale(0.94) translateY(2px);
+    }
+    @keyframes pulseGlow {
+      0%, 100% { transform: scale(1); }
+      50% { transform: scale(1.05); }
+    }
+    .animate-pulse-slow {
+      animation: pulseGlow 2.2s infinite ease-in-out;
+    }
+  </style>
+</head>
+<body class="relative w-full h-full overflow-hidden">
+
+  <!-- Main Game Canvas -->
+  <canvas id="gameCanvas"></canvas>
+
+  <!-- Top HUD Overlay (Microphone & Volume Meter + Timer/Stage) -->
+  <div id="hud" class="hidden absolute top-0 left-0 w-full p-3 sm:p-5 pointer-events-none flex flex-col sm:flex-row justify-between items-start gap-3 z-10">
+    
+    <!-- Left: Mic Icon & Live Audio Meter -->
+    <div class="flex items-center gap-3 bg-slate-900/60 backdrop-blur-md px-3.5 py-2.5 rounded-2xl border border-white/20 shadow-lg pointer-events-auto">
+      <div id="micIndicator" class="relative flex items-center justify-center w-10 h-10 rounded-full bg-white/15 text-white transition-transform duration-100">
+        <!-- Microphone SVG -->
+        <svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/>
+          <path stroke-linecap="round" stroke-linejoin="round" d="M19 10v2a7 7 0 0 1-14 0v-2M12 19v4M8 23h8"/>
+        </svg>
+        <span id="micDot" class="absolute -top-0.5 -right-0.5 w-3 h-3 rounded-full bg-emerald-400 border-2 border-slate-900"></span>
+      </div>
+
+      <!-- Volume Progress & Threshold Markers -->
+      <div class="flex flex-col gap-1 w-36 sm:w-44">
+        <div class="flex justify-between text-[11px] font-semibold tracking-wide text-white/90">
+          <span id="modeBadge">MIC ACTIVE</span>
+          <span id="actionStatus" class="text-amber-300">SILENT</span>
+        </div>
+        <div class="relative w-full h-3.5 bg-slate-800 rounded-full overflow-hidden border border-white/15">
+          <!-- Live Volume Fill -->
+          <div id="volumeBar" class="h-full w-0 bg-gradient-to-r from-emerald-400 via-amber-400 to-rose-500 transition-all duration-75 rounded-full"></div>
+          <!-- Walk Threshold Marker -->
+          <div id="walkMarker" class="absolute top-0 bottom-0 w-0.5 bg-emerald-300 z-10" style="left: 18%;" title="Walk Threshold"></div>
+          <!-- Jump Threshold Marker -->
+          <div id="jumpMarker" class="absolute top-0 bottom-0 w-0.5 bg-rose-400 z-10" style="left: 48%;" title="Jump Threshold"></div>
+        </div>
+        <div class="flex justify-between text-[10px] text-white/70">
+          <span>🤫 Walk</span>
+          <span>🗣️ Jump!</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- Center: Timer & Stage Progress -->
+    <div class="flex items-center gap-4 bg-slate-900/60 backdrop-blur-md px-4 py-2 rounded-2xl border border-white/20 shadow-lg self-center sm:self-auto">
+      <div class="text-center">
+        <div class="text-[10px] uppercase tracking-wider text-white/70">Stage</div>
+        <div id="stageDisplay" class="text-lg sm:text-xl font-bold text-amber-300 leading-tight">1 / 3</div>
+      </div>
+      <div class="h-7 w-px bg-white/20"></div>
+      <div class="text-center">
+        <div class="text-[10px] uppercase tracking-wider text-white/70">Time</div>
+        <div id="timerDisplay" class="text-lg sm:text-xl font-bold text-white tabular-nums leading-tight">0.00s</div>
+      </div>
+      <div class="h-7 w-px bg-white/20"></div>
+      <div class="w-24 sm:w-32">
+        <div class="flex justify-between text-[10px] text-white/80 mb-1">
+          <span>Goal</span>
+          <span id="progressPercent">0%</span>
+        </div>
+        <div class="w-full h-2.5 bg-slate-800 rounded-full overflow-hidden border border-white/15">
+          <div id="levelProgressBar" class="h-full w-0 bg-amber-400 rounded-full transition-all duration-100"></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Right: Sensitivity & Quick Controls -->
+    <div class="flex items-center gap-2 bg-slate-900/60 backdrop-blur-md px-3.5 py-2 rounded-2xl border border-white/20 shadow-lg pointer-events-auto">
+      <div class="flex flex-col w-28 sm:w-32">
+        <div class="flex justify-between text-[11px] text-white/90 font-medium">
+          <span>Mic Sens.</span>
+          <span id="sensValue" class="text-amber-300">50%</span>
+        </div>
+        <input id="sensitivitySlider" type="range" min="10" max="100" value="50" class="w-full mt-1" />
+      </div>
+      <button id="toggleModeBtn" class="ml-1 px-2.5 py-1.5 rounded-xl bg-white/15 hover:bg-white/25 text-white text-xs font-semibold border border-white/20 btn-pop" title="Switch Mic / Touch Mode">
+        🎤/⌨️
+      </button>
+      <button id="restartBtn" class="px-2.5 py-1.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-bold shadow btn-pop" title="Restart Stage">
+        ↻
+      </button>
+    </div>
+  </div>
+
+  <!-- On-Screen Touch / Fallback Controls (Visible in Touch/Keyboard Mode or Mobile) -->
+  <div id="touchControls" class="hidden absolute bottom-6 left-0 w-full px-6 flex justify-between items-center pointer-events-none z-10">
+    <button id="btnWalkHold" class="pointer-events-auto w-24 h-24 rounded-full bg-emerald-500/85 active:bg-emerald-400 border-4 border-white text-white font-bold text-base shadow-xl flex flex-col items-center justify-center backdrop-blur-sm btn-pop">
+      <span class="text-2xl">🚶</span>
+      <span>WALK</span>
+    </button>
+    <button id="btnJumpTap" class="pointer-events-auto w-24 h-24 rounded-full bg-amber-500/85 active:bg-amber-400 border-4 border-white text-slate-950 font-bold text-base shadow-xl flex flex-col items-center justify-center backdrop-blur-sm btn-pop">
+      <span class="text-2xl">🚀</span>
+      <span>JUMP</span>
+    </button>
+  </div>
+
+  <!-- Start / Menu Overlay -->
+  <div id="startOverlay" class="absolute inset-0 bg-slate-950/65 backdrop-blur-sm flex items-center justify-center p-4 z-20">
+    <div class="bg-white rounded-3xl max-w-md w-full p-6 sm:p-8 shadow-2xl border-4 border-amber-400 text-center relative overflow-hidden">
+      <!-- Decorative top badge -->
+      <div class="inline-block bg-amber-100 text-amber-800 text-xs font-bold px-3 py-1 rounded-full uppercase tracking-wider mb-3">
+        Voice Controlled Arcade
+      </div>
+
+      <!-- Chicken Emblem -->
+      <div class="w-20 h-20 mx-auto mb-3 bg-sky-100 rounded-full flex items-center justify-center border-4 border-sky-300 shadow-inner">
+        <span class="text-5xl">🐔</span>
+      </div>
+
+      <h1 class="text-3xl sm:text-4xl font-bold text-slate-800 tracking-tight mb-2">
+        Chicken Scream!
+      </h1>
+      <p class="text-slate-600 text-sm sm:text-base mb-5 leading-relaxed">
+        Apni awaaz se murgi ko control karein! <br/>
+        <span class="inline-block mt-1 px-2 py-0.5 bg-emerald-100 text-emerald-800 rounded-lg font-semibold text-xs">🤫 Dheere bolein = Walk</span>
+        <span class="inline-block mt-1 px-2 py-0.5 bg-rose-100 text-rose-800 rounded-lg font-semibold text-xs">🗣️ Tez bolein / Gaayein = Jump!</span>
+      </p>
+
+      <!-- Error / Info Message Box (Replaces alert) -->
+      <div id="statusMessageBox" class="hidden mb-4 p-3 rounded-2xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-medium text-left"></div>
+
+      <div class="flex flex-col gap-3">
+        <button id="startMicBtn" class="w-full py-3.5 px-6 rounded-2xl bg-gradient-to-r from-emerald-500 to-teal-500 hover:from-emerald-400 hover:to-teal-400 text-white font-bold text-lg shadow-lg shadow-emerald-500/30 border-b-4 border-emerald-700 flex items-center justify-center gap-2.5 btn-pop animate-pulse-slow">
+          <svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/>
+            <path stroke-linecap="round" stroke-linejoin="round" d="M19 10v2a7 7 0 0 1-14 0v-2M12 19v4M8 23h8"/>
+          </svg>
+          <span>Enable Mic & Play</span>
+        </button>
+
+        <button id="startFallbackBtn" class="w-full py-3 px-6 rounded-2xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-sm border-2 border-slate-300 flex items-center justify-center gap-2 btn-pop">
+          <span>⌨️ / 📱 Play with Buttons & Keys</span>
+        </button>
+      </div>
+
+      <p class="text-[11px] text-slate-400 mt-4">
+        Tip: Agar background noise zyada ho toh upar slider se <b>Mic Sensitivity</b> adjust karein.
+      </p>
+    </div>
+  </div>
+
+  <!-- Stage Clear / Victory Modal -->
+  <div id="victoryOverlay" class="hidden absolute inset-0 bg-slate-950/60 backdrop-blur-sm flex items-center justify-center p-4 z-20">
+    <div class="bg-white rounded-3xl max-w-sm w-full p-7 shadow-2xl border-4 border-emerald-400 text-center">
+      <div class="text-6xl mb-3">🏆</div>
+      <h2 id="victoryTitle" class="text-3xl font-bold text-slate-800 mb-1">Stage Clear!</h2>
+      <p id="victorySubtitle" class="text-slate-600 text-sm mb-5">Zabardast! Murgi finish flag tak pahunch gayi!</p>
+      <div class="bg-slate-100 rounded-2xl p-3 mb-5 flex justify-around">
+        <div>
+          <div class="text-xs text-slate-500">Time</div>
+          <div id="finalTime" class="text-xl font-bold text-slate-800">12.4s</div>
+        </div>
+        <div class="w-px bg-slate-300"></div>
+        <div>
+          <div class="text-xs text-slate-500">Stage</div>
+          <div id="finalStage" class="text-xl font-bold text-emerald-600">1 / 3</div>
+        </div>
+      </div>
+      <button id="nextStageBtn" class="w-full py-3.5 px-6 rounded-2xl bg-gradient-to-r from-amber-400 to-orange-500 hover:from-amber-300 hover:to-orange-400 text-slate-950 font-bold text-lg shadow-lg border-b-4 border-orange-600 btn-pop">
+        Next Stage ➡️
+      </button>
+    </div>
+  </div>
+
+  <script>
+    /**
+     * CHICKEN SCREAM - VOICE CONTROLLED HTML5 PLATFORMER
+     * Complete self-contained game engine with Web Audio API microphone input,
+     * synthesized sound effects, custom canvas animations, and multi-stage levels.
+     */
+
+    // ==========================================
+    // 1. DOM ELEMENTS & CANVAS SETUP
+    // ==========================================
+    const canvas = document.getElementById('gameCanvas');
+    const ctx = canvas.getContext('2d');
+
+    const hud = document.getElementById('hud');
+    const startOverlay = document.getElementById('startOverlay');
+    const victoryOverlay = document.getElementById('victoryOverlay');
+    const touchControls = document.getElementById('touchControls');
+    const statusMessageBox = document.getElementById('statusMessageBox');
+
+    const startMicBtn = document.getElementById('startMicBtn');
+    const startFallbackBtn = document.getElementById('startFallbackBtn');
+    const nextStageBtn = document.getElementById('nextStageBtn');
+    const restartBtn = document.getElementById('restartBtn');
+    const toggleModeBtn = document.getElementById('toggleModeBtn');
+
+    const volumeBar = document.getElementById('volumeBar');
+    const walkMarker = document.getElementById('walkMarker');
+    const jumpMarker = document.getElementById('jumpMarker');
+    const actionStatus = document.getElementById('actionStatus');
+    const modeBadge = document.getElementById('modeBadge');
+    const micIndicator = document.getElementById('micIndicator');
+    const micDot = document.getElementById('micDot');
+
+    const sensitivitySlider = document.getElementById('sensitivitySlider');
+    const sensValue = document.getElementById('sensValue');
+    const stageDisplay = document.getElementById('stageDisplay');
+    const timerDisplay = document.getElementById('timerDisplay');
+    const progressPercent = document.getElementById('progressPercent');
+    const levelProgressBar = document.getElementById('levelProgressBar');
+
+    const btnWalkHold = document.getElementById('btnWalkHold');
+    const btnJumpTap = document.getElementById('btnJumpTap');
+
+    let width = window.innerWidth;
+    let height = window.innerHeight;
+
+    function resizeCanvas() {
+      width = window.innerWidth;
+      height = window.innerHeight;
+      canvas.width = width;
+      canvas.height = height;
+    }
+    window.addEventListener('resize', resizeCanvas);
+    resizeCanvas();
+
+    // ==========================================
+    // 2. AUDIO ENGINE (MIC + SYNTHESIZED SFX)
+    // ==========================================
+    let audioCtx = null;
+    let analyser = null;
+    let micStream = null;
+    let dataArray = null;
+    let useMic = false;
+    let smoothedVolume = 0; // 0 to 100
+
+    // Thresholds calibrated by sensitivity slider (10 - 100)
+    let sensitivity = 50;
+    let walkThreshold = 16;
+    let jumpThreshold = 44;
+
+    function updateThresholds() {
+      // Higher sensitivity = lower threshold needed to trigger walk/jump
+      const factor = (110 - sensitivity) / 60; // ranges roughly 0.16 to 1.66
+      walkThreshold = Math.max(5, Math.min(45, Math.round(16 * factor)));
+      jumpThreshold = Math.max(walkThreshold + 12, Math.min(88, Math.round(44 * factor)));
+      walkMarker.style.left = walkThreshold + '%';
+      jumpMarker.style.left = jumpThreshold + '%';
+      sensValue.textContent = sensitivity + '%';
+    }
+    updateThresholds();
+
+    sensitivitySlider.addEventListener('input', (e) => {
+      sensitivity = parseInt(e.target.value, 10);
+      updateThresholds();
+    });
+
+    function initAudioContext() {
+      if (!audioCtx) {
+        const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+        audioCtx = new AudioContextClass();
+      }
+      if (audioCtx.state === 'suspended') {
+        audioCtx.resume();
+      }
+    }
+
+    async function enableMicrophone() {
+      initAudioContext();
+      try {
+        statusMessageBox.classList.add('hidden');
+        micStream = await navigator.mediaDevices.getUserMedia({
+          audio: {
+            echoCancellation: true,
+            noiseSuppression: true,
+            autoGainControl: false
+          }
+        });
+        const source = audioCtx.createMediaStreamSource(micStream);
+        analyser = audioCtx.createAnalyser();
+        analyser.fftSize = 256;
+        analyser.smoothingTimeConstant = 0.4;
+        source.connect(analyser);
+        dataArray = new Uint8Array(analyser.frequencyBinCount);
+
+        useMic = true;
+        modeBadge.textContent = 'MIC ACTIVE';
+        micDot.className = 'absolute -top-0.5 -right-0.5 w-3 h-3 rounded-full bg-emerald-400 border-2 border-slate-900';
+        touchControls.classList.add('hidden');
+        startGameSession();
+      } catch (err) {
+        console.warn('Microphone access denied or unavailable:', err);
+        statusMessageBox.innerHTML = '⚠️ <b>Microphone access nahi mila!</b> Aap niche wale button se <b>Buttons & Keys</b> mode mein khel sakte hain.';
+        statusMessageBox.classList.remove('hidden');
+      }
+    }
+
+    function getMicVolume() {
+      if (!useMic || !analyser || !dataArray) return 0;
+      analyser.getByteTimeDomainData(dataArray);
+      let sumSquares = 0;
+      for (let i = 0; i < dataArray.length; i++) {
+        const normalized = (dataArray[i] - 128) / 128;
+        sumSquares += normalized * normalized;
+      }
+      const rms = Math.sqrt(sumSquares / dataArray.length);
+      // Map RMS (typically 0.0 to 0.35) to 0 - 100 scale
+      const rawLevel = Math.min(100, rms * 280);
+      smoothedVolume = smoothedVolume * 0.65 + rawLevel * 0.35;
+      return smoothedVolume;
+    }
+
+    // Synthesized Sound Effects (No external URLs)
+    function playSound(type) {
+      try {
+        initAudioContext();
+        const now = audioCtx.currentTime;
+        const osc = audioCtx.createOscillator();
+        const gain = audioCtx.createGain();
+        osc.connect(gain);
+        gain.connect(audioCtx.destination);
+
+        if (type === 'jump') {
+          osc.type = 'triangle';
+          osc.frequency.setValueAtTime(320, now);
+          osc.frequency.exponentialRampToValueAtTime(680, now + 0.14);
+          gain.gain.setValueAtTime(0.18, now);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + 0.15);
+          osc.start(now);
+          osc.stop(now + 0.15);
+        } else if (type === 'splash') {
+          // Noise burst for water splash
+          const bufferSize = audioCtx.sampleRate * 0.35;
+          const buffer = audioCtx.createBuffer(1, bufferSize, audioCtx.sampleRate);
+          const data = buffer.getChannelData(0);
+          for (let i = 0; i < bufferSize; i++) {
+            data[i] = (Math.random() * 2 - 1) * Math.exp(-i / (audioCtx.sampleRate * 0.12));
+          }
+          const noise = audioCtx.createBufferSource();
+          noise.buffer = buffer;
+
+          const filter = audioCtx.createBiquadFilter();
+          filter.type = 'lowpass';
+          filter.frequency.setValueAtTime(800, now);
+          filter.frequency.linearRampToValueAtTime(200, now + 0.35);
+
+          const nGain = audioCtx.createGain();
+          nGain.gain.setValueAtTime(0.35, now);
+          nGain.gain.exponentialRampToValueAtTime(0.01, now + 0.35);
+
+          noise.connect(filter);
+          filter.connect(nGain);
+          nGain.connect(audioCtx.destination);
+          noise.start(now);
+        } else if (type === 'hit') {
+          osc.type = 'sawtooth';
+          osc.frequency.setValueAtTime(190, now);
+          osc.frequency.exponentialRampToValueAtTime(65, now + 0.25);
+          gain.gain.setValueAtTime(0.28, now);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + 0.26);
+          osc.start(now);
+          osc.stop(now + 0.26);
+        } else if (type === 'win') {
+          const notes = [523.25, 659.25, 783.99, 1046.50];
+          notes.forEach((freq, idx) => {
+            const o = audioCtx.createOscillator();
+            const g = audioCtx.createGain();
+            o.type = 'triangle';
+            o.frequency.setValueAtTime(freq, now + idx * 0.11);
+            g.gain.setValueAtTime(0.2, now + idx * 0.11);
+            g.gain.exponentialRampToValueAtTime(0.001, now + idx * 0.11 + 0.28);
+            o.connect(g);
+            g.connect(audioCtx.destination);
+            o.start(now + idx * 0.11);
+            o.stop(now + idx * 0.11 + 0.28);
+          });
+        }
+      } catch (e) {
+        // Ignore audio context errors if muted
+      }
+    }
+
+    // ==========================================
+    // 3. GAME STATE & LEVEL DEFINITIONS
+    // ==========================================
+    const GRAVITY = 0.58;
+    const WATER_HEIGHT_RATIO = 0.18; // Bottom 18% of screen is water
+
+    let gameState = 'MENU'; // 'MENU', 'PLAYING', 'GAMEOVER', 'VICTORY'
+    let currentStageIndex = 0;
+    let stageStartTime = 0;
+    let elapsedTime = 0;
+    let gameOverTimer = 0;
+    let deathReason = ''; // 'water' or 'spike'
+    let deathPos = { x: 0, y: 0 };
+
+    // Fallback Input State
+    const keys = { right: false, up: false };
+
+    // Visual Particles
+    let musicNotes = [];
+    let splashParticles = [];
+    let confettiParticles = [];
+    let clouds = [];
+
+    function initClouds() {
+      clouds = [];
+      for (let i = 0; i < 7; i++) {
+        clouds.push({
+          x: Math.random() * width * 1.5,
+          y: 50 + Math.random() * (height * 0.35),
+          scale: 0.6 + Math.random() * 0.7,
+          speed: 0.15 + Math.random() * 0.25
+        });
+      }
+    }
+    initClouds();
+
+    /**
+     * Level Builder:
+     * Each stage consists of floating grassy pillars/platforms over water,
+     * triangular spikes, rotating shuriken/sawblades, warning signs ('!'), and a Finish Flag.
+     * Coordinates are relative to a standard virtual baseline so they scale cleanly on any screen!
+     */
+    const STAGES = [
+      // STAGE 1: Classic Chicken Scream Experience (Matching the video!)
+      {
+        name: 'Sunny Waters',
+        finishX: 3050,
+        platforms: [
+          { x: 40, w: 320, h: 175 },
+          { x: 470, w: 310, h: 175 },
+          { x: 890, w: 95, h: 195 },
+          { x: 1100, w: 95, h: 195 },
+          { x: 1320, w: 290, h: 185 },
+          { x: 1740, w: 260, h: 185 },
+          { x: 2130, w: 110, h: 215 },
+          { x: 2340, w: 360, h: 185 },
+          { x: 2820, w: 320, h: 195 } // Goal platform
+        ],
+        spikes: [
+          { x: 615, platformIndex: 1 }
+        ],
+        spinners: [
+          { x: 1470, offsetY: 95, radius: 24, speed: 0.08 }
+        ],
+        signs: [
+          { x: 2175, platformIndex: 6 }
+        ]
+      },
+      // STAGE 2: Stepping Pillars & Spinning Blades
+      {
+        name: 'Shuriken Bay',
+        finishX: 3450,
+        platforms: [
+          { x: 40, w: 290, h: 180 },
+          { x: 450, w: 100, h: 200 },
+          { x: 670, w: 100, h: 220 },
+          { x: 900, w: 320, h: 190 },
+          { x: 1350, w: 260, h: 180 },
+          { x: 1740, w: 95, h: 210 },
+          { x: 1960, w: 95, h: 230 },
+          { x: 2190, w: 340, h: 190 },
+          { x: 2660, w: 280, h: 185 },
+          { x: 3080, w: 460, h: 200 }
+        ],
+        spikes: [
+          { x: 1050, platformIndex: 3 },
+          { x: 2340, platformIndex: 7 }
+        ],
+        spinners: [
+          { x: 1480, offsetY: 90, radius: 26, speed: 0.1 },
+          { x: 2800, offsetY: 85, radius: 28, speed: -0.11 }
+        ],
+        signs: [
+          { x: 1775, platformIndex: 5 },
+          { x: 2690, platformIndex: 8 }
+        ]
+      },
+      // STAGE 3: Master Vocalist Challenge
+      {
+        name: 'Scream Finale',
+        finishX: 3850,
+        platforms: [
+          { x: 40, w: 280, h: 180 },
+          { x: 450, w: 280, h: 180 },
+          { x: 860, w: 90, h: 210 },
+          { x: 1080, w: 90, h: 230 },
+          { x: 1300, w: 90, h: 210 },
+          { x: 1530, w: 330, h: 190 },
+          { x: 2000, w: 290, h: 195 },
+          { x: 2430, w: 105, h: 225 },
+          { x: 2670, w: 350, h: 195 },
+          { x: 3160, w: 240, h: 185 },
+          { x: 3540, w: 420, h: 205 }
+        ],
+        spikes: [
+          { x: 580, platformIndex: 1 },
+          { x: 1680, platformIndex: 5 },
+          { x: 2830, platformIndex: 8 }
+        ],
+        spinners: [
+          { x: 1125, offsetY: 130, radius: 24, speed: 0.11 },
+          { x: 2145, offsetY: 90, radius: 27, speed: -0.12 },
+          { x: 3280, offsetY: 85, radius: 26, speed: 0.12 }
+        ],
+        signs: [
+          { x: 895, platformIndex: 2 },
+          { x: 2470, platformIndex: 7 }
+        ]
+      }
+    ];
+
+    // ==========================================
+    // 4. PLAYER (CHICKEN) OBJECT
+    // ==========================================
+    const chicken = {
+      x: 130,
+      y: 200,
+      width: 44,
+      height: 46,
+      vx: 0,
+      vy: 0,
+      grounded: false,
+      walkCycle: 0,
+      wingAngle: 0,
+      facing: 1,
+      beakOpen: 0,
+      noteSpawnTimer: 0
+    };
+
+    let cameraX = 0;
+    let waveOffset = 0;
+
+    function resetStage(stageIdx) {
+      currentStageIndex = stageIdx % STAGES.length;
+      const stage = STAGES[currentStageIndex];
+      const waterTop = height * (1 - WATER_HEIGHT_RATIO);
+      const firstPlatTop = waterTop - stage.platforms[0].h;
+
+      chicken.x = stage.platforms[0].x + 90;
+      chicken.y = firstPlatTop - chicken.height;
+      chicken.vx = 0;
+      chicken.vy = 0;
+      chicken.grounded = true;
+      chicken.walkCycle = 0;
+      chicken.wingAngle = 0;
+      chicken.beakOpen = 0;
+
+      cameraX = 0;
+      musicNotes = [];
+      splashParticles = [];
+      confettiParticles = [];
+      stageStartTime = performance.now();
+      elapsedTime = 0;
+      gameOverTimer = 0;
+      deathReason = '';
+
+      stageDisplay.textContent = `${currentStageIndex + 1} / ${STAGES.length}`;
+      gameState = 'PLAYING';
+      victoryOverlay.classList.add('hidden');
+    }
+
+    function startGameSession() {
+      startOverlay.classList.add('hidden');
+      hud.classList.remove('hidden');
+      if (!useMic) {
+        modeBadge.textContent = 'BUTTONS / KEYS';
+        micDot.className = 'absolute -top-0.5 -right-0.5 w-3 h-3 rounded-full bg-amber-400 border-2 border-slate-900';
+        touchControls.classList.remove('hidden');
+      }
+      resetStage(0);
+    }
+
+    // ==========================================
+    // 5. CONTROLS & EVENT LISTENERS
+    // ==========================================
+    startMicBtn.addEventListener('click', enableMicrophone);
+    startFallbackBtn.addEventListener('click', () => {
+      useMic = false;
+      initAudioContext();
+      startGameSession();
+    });
+
+    toggleModeBtn.addEventListener('click', () => {
+      if (useMic) {
+        useMic = false;
+        modeBadge.textContent = 'BUTTONS / KEYS';
+        micDot.className = 'absolute -top-0.5 -right-0.5 w-3 h-3 rounded-full bg-amber-400 border-2 border-slate-900';
+        touchControls.classList.remove('hidden');
+      } else {
+        enableMicrophone();
+      }
+    });
+
+    restartBtn.addEventListener('click', () => {
+      resetStage(currentStageIndex);
+    });
+
+    nextStageBtn.addEventListener('click', () => {
+      resetStage(currentStageIndex + 1);
+    });
+
+    // Keyboard Support
+    window.addEventListener('keydown', (e) => {
+      if (e.code === 'ArrowRight' || e.code === 'KeyD') keys.right = true;
+      if (e.code === 'Space' || e.code === 'ArrowUp' || e.code === 'KeyW') {
+        keys.up = true;
+        if (gameState === 'PLAYING' && !useMic) {
+          triggerManualJump();
+        }
+      }
+      if (e.code === 'KeyR' && gameState === 'PLAYING') {
+        resetStage(currentStageIndex);
+      }
+    });
+
+    window.addEventListener('keyup', (e) => {
+      if (e.code === 'ArrowRight' || e.code === 'KeyD') keys.right = false;
+      if (e.code === 'Space' || e.code === 'ArrowUp' || e.code === 'KeyW') keys.up = false;
+    });
+
+    // Touch Button Support
+    const setWalk = (val) => (e) => { e.preventDefault(); keys.right = val; };
+    btnWalkHold.addEventListener('mousedown', setWalk(true));
+    btnWalkHold.addEventListener('mouseup', setWalk(false));
+    btnWalkHold.addEventListener('mouseleave', setWalk(false));
+    btnWalkHold.addEventListener('touchstart', setWalk(true), { passive: false });
+    btnWalkHold.addEventListener('touchend', setWalk(false));
+
+    const handleJumpBtn = (e) => {
+      e.preventDefault();
+      keys.right = true;
+      triggerManualJump();
+      setTimeout(() => { if (!keys.up) keys.right = false; }, 350);
+    };
+    btnJumpTap.addEventListener('mousedown', handleJumpBtn);
+    btnJumpTap.addEventListener('touchstart', handleJumpBtn, { passive: false });
+
+    function triggerManualJump() {
+      if (chicken.grounded) {
+        chicken.vy = -12.8;
+        chicken.grounded = false;
+        chicken.beakOpen = 1;
+        spawnMusicNote(chicken.x + chicken.width, chicken.y);
+        playSound('jump');
+      }
+    }
+
+    // ==========================================
+    // 6. PARTICLE SPAWNERS
+    // ==========================================
+    function spawnMusicNote(x, y) {
+      const symbols = ['♪', '♫', '♬'];
+      musicNotes.push({
+        x: x + (Math.random() * 14 - 7),
+        y: y,
+        vx: -0.6 - Math.random() * 0.8,
+        vy: -1.4 - Math.random() * 1.1,
+        alpha: 1,
+        size: 18 + Math.random() * 8,
+        symbol: symbols[Math.floor(Math.random() * symbols.length)]
+      });
+    }
+
+    function spawnSplash(x, y) {
+      for (let i = 0; i < 22; i++) {
+        const angle = -Math.PI * Math.random();
+        const speed = 3 + Math.random() * 7;
+        splashParticles.push({
+          x: x,
+          y: y,
+          vx: Math.cos(angle) * speed,
+          vy: Math.sin(angle) * speed - 2,
+          radius: 3 + Math.random() * 4,
+          alpha: 1,
+          color: Math.random() > 0.35 ? '#ffffff' : '#60a5fa'
+        });
+      }
+    }
+
+    function spawnConfetti(x, y) {
+      const colors = ['#f43f5e', '#f59e0b', '#10b981', '#3b82f6', '#a855f7'];
+      for (let i = 0; i < 65; i++) {
+        confettiParticles.push({
+          x: x + (Math.random() * 160 - 80),
+          y: y - 40 - Math.random() * 120,
+          vx: (Math.random() - 0.5) * 8,
+          vy: -3 - Math.random() * 6,
+          w: 7 + Math.random() * 5,
+          h: 5 + Math.random() * 4,
+          angle: Math.random() * Math.PI * 2,
+          vAngle: (Math.random() - 0.5) * 0.2,
+          color: colors[Math.floor(Math.random() * colors.length)]
+        });
+      }
+    }
+
+    // ==========================================
+    // 7. PHYSICS & GAMEPLAY UPDATE LOOP
+    // ==========================================
+    function update(dt) {
+      waveOffset += 0.045;
+
+      // Update background clouds
+      clouds.forEach(c => {
+        c.x -= c.speed;
+        if (c.x < -150) c.x = width + 150;
+      });
+
+      // Update floating music notes
+      for (let i = musicNotes.length - 1; i >= 0; i--) {
+        const n = musicNotes[i];
+        n.x += n.vx;
+        n.y += n.vy;
+        n.alpha -= 0.016;
+        if (n.alpha <= 0) musicNotes.splice(i, 1);
+      }
+
+      // Update splash particles
+      for (let i = splashParticles.length - 1; i >= 0; i--) {
+        const p = splashParticles[i];
+        p.x += p.vx;
+        p.y += p.vy;
+        p.vy += 0.35;
+        p.alpha -= 0.025;
+        if (p.alpha <= 0) splashParticles.splice(i, 1);
+      }
+
+      // Update confetti
+      for (let i = confettiParticles.length - 1; i >= 0; i--) {
+        const c = confettiParticles[i];
+        c.x += c.vx;
+        c.y += c.vy;
+        c.vy += 0.2;
+        c.angle += c.vAngle;
+        if (c.y > height + 50) confettiParticles.splice(i, 1);
+      }
+
+      if (gameState === 'GAMEOVER') {
+        gameOverTimer += dt;
+        if (gameOverTimer > 1.35) {
+          resetStage(currentStageIndex);
+        }
+        return;
+      }
+
+      if (gameState !== 'PLAYING') return;
+
+      // Timer update
+      elapsedTime = (performance.now() - stageStartTime) / 1000;
+      timerDisplay.textContent = elapsedTime.toFixed(2) + 's';
+
+      // Determine Input Intensity (0 to 100)
+      let currentLevel = 0;
+      if (useMic) {
+        currentLevel = getMicVolume();
+      } else {
+        if (keys.up) currentLevel = Math.min(100, jumpThreshold + 28);
+        else if (keys.right) currentLevel = walkThreshold + 10;
+        else currentLevel = 0;
+      }
+
+      // Update HUD Volume Meter & Status
+      volumeBar.style.width = `${Math.min(100, currentLevel)}%`;
+      if (currentLevel >= jumpThreshold) {
+        actionStatus.textContent = 'JUMPING! 🗣️';
+        actionStatus.className = 'text-rose-400 font-bold';
+        micIndicator.style.transform = 'scale(1.15)';
+      } else if (currentLevel >= walkThreshold) {
+        actionStatus.textContent = 'WALKING 🚶';
+        actionStatus.className = 'text-emerald-300 font-bold';
+        micIndicator.style.transform = 'scale(1.06)';
+      } else {
+        actionStatus.textContent = 'SILENT';
+        actionStatus.className = 'text-white/60';
+        micIndicator.style.transform = 'scale(1)';
+      }
+
+      // Chicken Movement Logic based on Voice / Input Level
+      if (currentLevel >= jumpThreshold) {
+        // Jump & move forward faster
+        const jumpPower = Math.min(15.2, 11.2 + ((currentLevel - jumpThreshold) / (100 - jumpThreshold)) * 4.5);
+        if (chicken.grounded) {
+          chicken.vy = -jumpPower;
+          chicken.grounded = false;
+          playSound('jump');
+        } else if (chicken.vy > -3 && chicken.vy < 4) {
+          // Slight vocal flutter/glide while singing loudly
+          chicken.vy -= 0.25;
+        }
+        chicken.vx = 4.3;
+        chicken.beakOpen = Math.min(1, chicken.beakOpen + 0.25);
+        chicken.wingAngle = Math.sin(performance.now() * 0.035) * 0.8;
+
+        chicken.noteSpawnTimer += dt;
+        if (chicken.noteSpawnTimer > 0.16) {
+          spawnMusicNote(chicken.x + chicken.width * 0.8, chicken.y + 6);
+          chicken.noteSpawnTimer = 0;
+        }
+      } else if (currentLevel >= walkThreshold) {
+        // Smooth walk forward
+        chicken.vx = 2.9;
+        chicken.beakOpen = Math.max(0.25, chicken.beakOpen - 0.1);
+        chicken.wingAngle = Math.sin(performance.now() * 0.015) * 0.25;
+
+        chicken.noteSpawnTimer += dt;
+        if (chicken.noteSpawnTimer > 0.35) {
+          spawnMusicNote(chicken.x + chicken.width * 0.8, chicken.y + 6);
+          chicken.noteSpawnTimer = 0;
+        }
+      } else {
+        // Silence: slow down to stop
+        chicken.vx *= 0.72;
+        if (Math.abs(chicken.vx) < 0.1) chicken.vx = 0;
+        chicken.beakOpen = Math.max(0, chicken.beakOpen - 0.15);
+        chicken.wingAngle *= 0.8;
+      }
+
+      // Apply Gravity & Position
+      chicken.vy += GRAVITY;
+      chicken.x += chicken.vx;
+      chicken.y += chicken.vy;
+
+      if (chicken.grounded && Math.abs(chicken.vx) > 0.2) {
+        chicken.walkCycle += Math.abs(chicken.vx) * 0.14;
+      } else {
+        chicken.walkCycle = 0;
+      }
+
+      // Platform Collision Detection
+      const stage = STAGES[currentStageIndex];
+      const waterTop = height * (1 - WATER_HEIGHT_RATIO);
+      chicken.grounded = false;
+
+      for (let i = 0; i < stage.platforms.length; i++) {
+        const p = stage.platforms[i];
+        const platTop = waterTop - p.h;
+        const platLeft = p.x;
+        const platRight = p.x + p.w;
+
+        // Horizontal overlap
+        const footLeft = chicken.x + 10;
+        const footRight = chicken.x + chicken.width - 10;
+
+        if (footRight > platLeft && footLeft < platRight) {
+          // Landing on top of platform
+          const prevBottom = chicken.y + chicken.height - chicken.vy;
+          const currBottom = chicken.y + chicken.height;
+
+          if (chicken.vy >= 0 && prevBottom <= platTop + 14 && currBottom >= platTop) {
+            chicken.y = platTop - chicken.height;
+            chicken.vy = 0;
+            chicken.grounded = true;
+          }
+        }
+
+        // Side collision against pillar walls
+        if (chicken.y + chicken.height > platTop + 10) {
+          if (chicken.x + chicken.width - 6 > platLeft && chicken.x < platLeft && chicken.vx > 0) {
+            chicken.x = platLeft - chicken.width + 6;
+            chicken.vx = 0;
+          }
+        }
+      }
+
+      // Spike Collision Detection
+      for (let i = 0; i < stage.spikes.length; i++) {
+        const sp = stage.spikes[i];
+        const p = stage.platforms[sp.platformIndex];
+        const platTop = waterTop - p.h;
+        const spikeW = 36;
+        const spikeH = 34;
+
+        // Generous forgiving hitbox
+        const cx = chicken.x + chicken.width / 2;
+        const cy = chicken.y + chicken.height - 6;
+
+        if (Math.abs(cx - sp.x) < spikeW * 0.42 && cy > platTop - spikeH + 8 && chicken.y < platTop) {
+          triggerGameOver('spike', cx, platTop - 15);
+          return;
+        }
+      }
+
+      // Spinning Shuriken / Sawblade Collision
+      for (let i = 0; i < stage.spinners.length; i++) {
+        const sn = stage.spinners[i];
+        const snY = waterTop - sn.offsetY - 140;
+        const cx = chicken.x + chicken.width / 2;
+        const cy = chicken.y + chicken.height / 2;
+        const dist = Math.hypot(cx - sn.x, cy - snY);
+
+        if (dist < sn.radius + 14) {
+          triggerGameOver('spike', cx, cy);
+          return;
+        }
+      }
+
+      // Water Fall Detection
+      if (chicken.y + chicken.height >= waterTop + 6) {
+        triggerGameOver('water', chicken.x + chicken.width / 2, waterTop);
+        return;
+      }
+
+      // Smooth Camera Follow (keeps chicken around 24% from left edge)
+      const targetCamX = Math.max(0, chicken.x - width * 0.24);
+      cameraX += (targetCamX - cameraX) * 0.12;
+
+      // Update Progress Bar towards Finish Flag
+      const startX = stage.platforms[0].x + 90;
+      const pct = Math.max(0, Math.min(100, Math.round(((chicken.x - startX) / (stage.finishX - startX)) * 100)));
+      progressPercent.textContent = pct + '%';
+      levelProgressBar.style.width = pct + '%';
+
+      // Victory Check (Reached Finish Flag)
+      if (chicken.x + chicken.width >= stage.finishX) {
+        triggerVictory();
+      }
+    }
+
+    function triggerGameOver(reason, x, y) {
+      if (gameState !== 'PLAYING') return;
+      gameState = 'GAMEOVER';
+      gameOverTimer = 0;
+      deathReason = reason;
+      deathPos = { x, y };
+
+      if (reason === 'water') {
+        playSound('splash');
+        spawnSplash(x, y);
+      } else {
+        playSound('hit');
+      }
+    }
+
+    function triggerVictory() {
+      gameState = 'VICTORY';
+      playSound('win');
+      const stage = STAGES[currentStageIndex];
+      const waterTop = height * (1 - WATER_HEIGHT_RATIO);
+      const lastPlat = stage.platforms[stage.platforms.length - 1];
+      spawnConfetti(stage.finishX, waterTop - lastPlat.h - 60);
+
+      document.getElementById('finalTime').textContent = elapsedTime.toFixed(2) + 's';
+      document.getElementById('finalStage').textContent = `${currentStageIndex + 1} / ${STAGES.length}`;
+
+      if (currentStageIndex === STAGES.length - 1) {
+        document.getElementById('victoryTitle').textContent = 'All Stages Complete!';
+        document.getElementById('victorySubtitle').textContent = 'Aap asli Chicken Scream Champion hain!';
+        nextStageBtn.textContent = 'Play Again 🔄';
+      } else {
+        document.getElementById('victoryTitle').textContent = `Stage ${currentStageIndex + 1} Clear!`;
+        document.getElementById('victorySubtitle').textContent = 'Shandaar! Agle level ke liye taiyaar?';
+        nextStageBtn.textContent = 'Next Stage ➡️';
+      }
+
+      setTimeout(() => {
+        victoryOverlay.classList.remove('hidden');
+      }, 650);
+    }
+
+    // ==========================================
+    // 8. RENDERING ENGINE (CUSTOM 2D VECTOR ART)
+    // ==========================================
+    function drawBackground() {
+      // Sky Gradient
+      const skyGrad = ctx.createLinearGradient(0, 0, 0, height);
+      skyGrad.addColorStop(0, '#60b6f5');
+      skyGrad.addColorStop(0.65, '#bae6fd');
+      skyGrad.addColorStop(1, '#e0f2fe');
+      ctx.fillStyle = skyGrad;
+      ctx.fillRect(0, 0, width, height);
+
+      // Soft Fluffy Clouds
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.78)';
+      clouds.forEach(c => {
+        ctx.save();
+        ctx.translate(c.x, c.y);
+        ctx.scale(c.scale, c.scale);
+        ctx.beginPath();
+        ctx.arc(0, 0, 32, 0, Math.PI * 2);
+        ctx.arc(28, -10, 38, 0, Math.PI * 2);
+        ctx.arc(62, 0, 30, 0, Math.PI * 2);
+        ctx.arc(30, 12, 28, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      });
+    }
+
+    function drawPlatform(p, waterTop) {
+      const x = p.x - cameraX;
+      if (x + p.w < -60 || x > width + 60) return;
+
+      const topY = waterTop - p.h;
+      const grassH = 34;
+
+      // Dirt Pillar Body (narrower than grassy top overhang, matching video)
+      const pillarInset = Math.min(22, p.w * 0.16);
+      const pillarX = x + pillarInset;
+      const pillarW = p.w - pillarInset * 2;
+
+      ctx.fillStyle = '#c27828';
+      ctx.fillRect(pillarX, topY + grassH - 4, pillarW, p.h + 40);
+
+      // Subtle dirt shading
+      ctx.fillStyle = '#a8631d';
+      ctx.fillRect(pillarX + pillarW - 14, topY + grassH - 4, 14, p.h + 40);
+
+      // Grassy Top Block with Rounded Upper Corners & Zigzag Bottom Edge
+      ctx.fillStyle = '#2d8a22';
+      ctx.beginPath();
+      const r = 10;
+      ctx.moveTo(x + r, topY);
+      ctx.lineTo(x + p.w - r, topY);
+      ctx.quadraticCurveTo(x + p.w, topY, x + p.w, topY + r);
+      ctx.lineTo(x + p.w, topY + grassH);
+
+      // Zigzag teeth along bottom of grass
+      const toothW = 16;
+      const teethCount = Math.max(2, Math.floor(p.w / toothW));
+      const actualToothW = p.w / teethCount;
+      for (let i = teethCount; i > 0; i--) {
+        const tx = x + i * actualToothW;
+        ctx.lineTo(tx - actualToothW * 0.5, topY + grassH + 7);
+        ctx.lineTo(tx - actualToothW, topY + grassH);
+      }
+
+      ctx.lineTo(x, topY + r);
+      ctx.quadraticCurveTo(x, topY, x + r, topY);
+      ctx.closePath();
+      ctx.fill();
+
+      // Bright top grass highlight strip
+      ctx.fillStyle = '#43b034';
+      ctx.beginPath();
+      ctx.roundRect(x + 2, topY + 2, p.w - 4, 9, 6);
+      ctx.fill();
+    }
+
+    function drawSpike(sp, stage, waterTop) {
+      const p = stage.platforms[sp.platformIndex];
+      const platTop = waterTop - p.h;
+      const sx = sp.x - cameraX;
+      if (sx < -60 || sx > width + 60) return;
+
+      // Dark base mount
+      ctx.fillStyle = '#1e293b';
+      ctx.beginPath();
+      ctx.roundRect(sx - 20, platTop - 8, 40, 9, 3);
+      ctx.fill();
+
+      // Sharp 3D-shaded white/silver triangle spike (matching video)
+      // Left bright half
+      ctx.fillStyle = '#f8fafc';
+      ctx.beginPath();
+      ctx.moveTo(sx, platTop - 42);
+      ctx.lineTo(sx - 15, platTop - 8);
+      ctx.lineTo(sx, platTop - 8);
+      ctx.closePath();
+      ctx.fill();
+
+      // Right shaded half
+      ctx.fillStyle = '#cbd5e1';
+      ctx.beginPath();
+      ctx.moveTo(sx, platTop - 42);
+      ctx.lineTo(sx + 15, platTop - 8);
+      ctx.lineTo(sx, platTop - 8);
+      ctx.closePath();
+      ctx.fill();
+    }
+
+    function drawSpinner(sn, waterTop) {
+      const sx = sn.x - cameraX;
+      if (sx < -80 || sx > width + 80) return;
+      const sy = waterTop - sn.offsetY - 140;
+      const rot = performance.now() * 0.006 * (sn.speed > 0 ? 1 : -1);
+
+      ctx.save();
+      ctx.translate(sx, sy);
+      ctx.rotate(rot);
+
+      // 4-point Ninja Shuriken / Sawblade (matching video)
+      const outerR = sn.radius + 10;
+      const innerR = sn.radius * 0.48;
+      ctx.fillStyle = '#f1f5f9';
+      ctx.strokeStyle = '#334155';
+      ctx.lineWidth = 2;
+
+      ctx.beginPath();
+      for (let i = 0; i < 8; i++) {
+        const angle = (i * Math.PI) / 4;
+        const r = i % 2 === 0 ? outerR : innerR;
+        const px = Math.cos(angle) * r;
+        const py = Math.sin(angle) * r;
+        if (i === 0) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
+      }
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      // Dark center square/hub
+      ctx.fillStyle = '#334155';
+      ctx.fillRect(-innerR * 0.65, -innerR * 0.65, innerR * 1.3, innerR * 1.3);
+
+      ctx.restore();
+    }
+
+    function drawWarningSign(sign, stage, waterTop) {
+      const p = stage.platforms[sign.platformIndex];
+      const platTop = waterTop - p.h;
+      const sx = sign.x - cameraX;
+      if (sx < -60 || sx > width + 60) return;
+
+      // Pole
+      ctx.fillStyle = '#1e293b';
+      ctx.fillRect(sx - 3, platTop - 52, 6, 52);
+
+      // Yellow Triangle Sign with rounded corners
+      ctx.save();
+      ctx.translate(sx, platTop - 68);
+      ctx.fillStyle = '#facc15';
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 3;
+      ctx.lineJoin = 'round';
+
+      ctx.beginPath();
+      ctx.moveTo(0, -24);
+      ctx.lineTo(24, 18);
+      ctx.lineTo(-24, 18);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      // Exclamation mark '!'
+      ctx.fillStyle = '#0f172a';
+      ctx.beginPath();
+      ctx.roundRect(-2.5, -11, 5, 16, 2);
+      ctx.arc(0, 11, 2.8, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+
+    function drawFinishFlag(stage, waterTop) {
+      const lastPlat = stage.platforms[stage.platforms.length - 1];
+      const platTop = waterTop - lastPlat.h;
+      const fx = stage.finishX - cameraX;
+      if (fx < -100 || fx > width + 100) return;
+
+      // Wooden Flagpole
+      ctx.fillStyle = '#b45309';
+      ctx.fillRect(fx - 3, platTop - 95, 6, 95);
+
+      // Pole finial ball
+      ctx.fillStyle = '#fbbf24';
+      ctx.beginPath();
+      ctx.arc(fx, platTop - 97, 5, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Checkered Flag (waving slightly)
+      const flagW = 54;
+      const flagH = 36;
+      const rows = 3;
+      const cols = 4;
+      const cellW = flagW / cols;
+      const cellH = flagH / rows;
+
+      for (let r = 0; r < rows; r++) {
+        for (let c = 0; c < cols; c++) {
+          const waveY = Math.sin(waveOffset * 1.6 + c * 0.6) * 2.5;
+          ctx.fillStyle = (r + c) % 2 === 0 ? '#ffffff' : '#0f172a';
+          ctx.fillRect(fx + 3 + c * cellW, platTop - 92 + r * cellH + waveY, cellW + 0.5, cellH + 0.5);
+        }
+      }
+    }
+
+    function drawChicken() {
+      if (gameState === 'GAMEOVER' && deathReason === 'water') return;
+
+      const cx = chicken.x - cameraX;
+      const cy = chicken.y;
+
+      ctx.save();
+      ctx.translate(cx + chicken.width / 2, cy + chicken.height / 2);
+
+      // Slight forward tilt when moving
+      const tilt = (chicken.vx * 0.035) + (chicken.vy * 0.012);
+      ctx.rotate(tilt);
+
+      // Legs (animated walk cycle)
+      const legSwing = Math.sin(chicken.walkCycle) * 7;
+      ctx.strokeStyle = '#facc15';
+      ctx.lineWidth = 3.5;
+      ctx.lineCap = 'round';
+
+      // Back leg
+      ctx.beginPath();
+      ctx.moveTo(-4, 14);
+      ctx.lineTo(-4 - legSwing, 23);
+      ctx.lineTo(1 - legSwing, 23);
+      ctx.stroke();
+
+      // Front leg
+      ctx.beginPath();
+      ctx.moveTo(5, 14);
+      ctx.lineTo(5 + legSwing, 23);
+      ctx.lineTo(10 + legSwing, 23);
+      ctx.stroke();
+
+      // White Plump Body
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath();
+      ctx.roundRect(-16, -15, 32, 31, [16, 16, 12, 12]);
+      ctx.fill();
+
+      // Tail feathers
+      ctx.beginPath();
+      ctx.moveTo(-15, 2);
+      ctx.lineTo(-22, -4);
+      ctx.lineTo(-19, 4);
+      ctx.lineTo(-23, 9);
+      ctx.lineTo(-14, 11);
+      ctx.closePath();
+      ctx.fill();
+
+      // Red Comb on Head
+      ctx.fillStyle = '#ef4444';
+      ctx.beginPath();
+      ctx.arc(-3, -17, 5, 0, Math.PI * 2);
+      ctx.arc(4, -18, 5.5, 0, Math.PI * 2);
+      ctx.arc(10, -16, 4.5, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Yellow Beak (opens when singing/shouting!)
+      ctx.fillStyle = '#facc15';
+      const mouthGap = chicken.beakOpen * 6;
+      // Upper beak
+      ctx.beginPath();
+      ctx.moveTo(15, -6);
+      ctx.lineTo(26, -3 - mouthGap * 0.4);
+      ctx.lineTo(15, -1);
+      ctx.closePath();
+      ctx.fill();
+
+      // Lower beak
+      ctx.beginPath();
+      ctx.moveTo(15, -1);
+      ctx.lineTo(24, 2 + mouthGap * 0.7);
+      ctx.lineTo(15, 4);
+      ctx.closePath();
+      ctx.fill();
+
+      // Expressive Eye
+      ctx.fillStyle = '#0f172a';
+      ctx.beginPath();
+      ctx.arc(8, -6, 2.8, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Eye shine
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath();
+      ctx.arc(9, -7, 1, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Cute Wing (flaps when jumping/walking)
+      ctx.save();
+      ctx.translate(-2, 2);
+      ctx.rotate(chicken.wingAngle);
+      ctx.fillStyle = '#f1f5f9';
+      ctx.strokeStyle = '#cbd5e1';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.ellipse(-2, 2, 9, 6, -0.2, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+
+      ctx.restore();
+    }
+
+    function drawWater() {
+      const waterTop = height * (1 - WATER_HEIGHT_RATIO);
+      const waveLen = 56;
+
+      // Layer 1: White Wave Crest
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath();
+      ctx.moveTo(0, height);
+      ctx.lineTo(0, waterTop);
+      for (let x = -waveLen; x <= width + waveLen; x += waveLen) {
+        const sx = x - ((cameraX * 0.35 + waveOffset * 20) % waveLen);
+        ctx.quadraticCurveTo(sx + waveLen * 0.5, waterTop - 16, sx + waveLen, waterTop);
+      }
+      ctx.lineTo(width, height);
+      ctx.closePath();
+      ctx.fill();
+
+      // Layer 2: Light Blue Mid Wave
+      ctx.fillStyle = '#3b82f6';
+      ctx.beginPath();
+      ctx.moveTo(0, height);
+      ctx.lineTo(0, waterTop + 12);
+      for (let x = -waveLen; x <= width + waveLen; x += waveLen) {
+        const sx = x - ((cameraX * 0.45 - waveOffset * 16) % waveLen);
+        ctx.quadraticCurveTo(sx + waveLen * 0.5, waterTop - 4, sx + waveLen, waterTop + 12);
+      }
+      ctx.lineTo(width, height);
+      ctx.closePath();
+      ctx.fill();
+
+      // Layer 3: Deep Royal Blue Sea
+      ctx.fillStyle = '#1d4ed8';
+      ctx.beginPath();
+      ctx.moveTo(0, height);
+      ctx.lineTo(0, waterTop + 26);
+      for (let x = -waveLen; x <= width + waveLen; x += waveLen) {
+        const sx = x - ((cameraX * 0.55 + waveOffset * 12) % waveLen);
+        ctx.quadraticCurveTo(sx + waveLen * 0.5, waterTop + 12, sx + waveLen, waterTop + 26);
+      }
+      ctx.lineTo(width, height);
+      ctx.closePath();
+      ctx.fill();
+    }
+
+    function drawParticlesAndEffects() {
+      // Musical Notes floating from chicken
+      musicNotes.forEach(n => {
+        ctx.save();
+        ctx.globalAlpha = Math.max(0, n.alpha);
+        ctx.fillStyle = '#ffffff';
+        ctx.font = `bold ${n.size}px Fredoka, sans-serif`;
+        ctx.shadowColor = 'rgba(0,0,0,0.25)';
+        ctx.shadowBlur = 4;
+        ctx.fillText(n.symbol, n.x - cameraX, n.y);
+        ctx.restore();
+      });
+
+      // Water Splash Droplets
+      splashParticles.forEach(p => {
+        ctx.save();
+        ctx.globalAlpha = Math.max(0, p.alpha);
+        ctx.fillStyle = p.color;
+        ctx.beginPath();
+        ctx.arc(p.x - cameraX, p.y, p.radius, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      });
+
+      // Victory Confetti
+      confettiParticles.forEach(c => {
+        ctx.save();
+        ctx.translate(c.x - cameraX, c.y);
+        ctx.rotate(c.angle);
+        ctx.fillStyle = c.color;
+        ctx.fillRect(-c.w / 2, -c.h / 2, c.w, c.h);
+        ctx.restore();
+      });
+
+      // Big Red 'X' Game Over Badge (matching video style!)
+      if (gameState === 'GAMEOVER') {
+        const gx = deathPos.x - cameraX;
+        const gy = Math.min(deathPos.y - 30, height * 0.65);
+        const popScale = Math.min(1, gameOverTimer * 6);
+
+        ctx.save();
+        ctx.translate(gx, gy);
+        ctx.scale(popScale, popScale);
+
+        // Red circle with white border
+        ctx.fillStyle = '#ef4444';
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 6;
+        ctx.shadowColor = 'rgba(0,0,0,0.35)';
+        ctx.shadowBlur = 15;
+        ctx.beginPath();
+        ctx.arc(0, 0, 44, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+
+        // White 'X' cross
+        ctx.shadowBlur = 0;
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 10;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(-17, -17);
+        ctx.lineTo(17, 17);
+        ctx.moveTo(17, -17);
+        ctx.lineTo(-17, 17);
+        ctx.stroke();
+
+        ctx.restore();
+      }
+    }
+
+    function render() {
+      drawBackground();
+
+      const stage = STAGES[currentStageIndex];
+      const waterTop = height * (1 - WATER_HEIGHT_RATIO);
+
+      // Draw Platforms
+      stage.platforms.forEach(p => drawPlatform(p, waterTop));
+
+      // Draw Warning Signs
+      stage.signs.forEach(s => drawWarningSign(s, stage, waterTop));
+
+      // Draw Spikes
+      stage.spikes.forEach(sp => drawSpike(sp, stage, waterTop));
+
+      // Draw Spinning Blades
+      stage.spinners.forEach(sn => drawSpinner(sn, waterTop));
+
+      // Draw Finish Flag
+      drawFinishFlag(stage, waterTop);
+
+      // Draw Player Chicken
+      drawChicken();
+
+      // Draw Animated Water Foreground
+      drawWater();
+
+      // Draw Notes, Splashes, Confetti, and Game Over 'X'
+      drawParticlesAndEffects();
+    }
+
+    // ==========================================
+    // 9. MAIN ANIMATION LOOP
+    // ==========================================
+    let lastTimestamp = 0;
+    function gameLoop(timestamp) {
+      if (!lastTimestamp) lastTimestamp = timestamp;
+      const dt = Math.min(0.05, (timestamp - lastTimestamp) / 1000);
+      lastTimestamp = timestamp;
+
+      update(dt);
+      render();
+
+      requestAnimationFrame(gameLoop);
+    }
+
+    window.onload = function () {
+      requestAnimationFrame(gameLoop);
+    };
+  </script>
+</body>
+</html>
